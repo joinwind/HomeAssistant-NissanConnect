@@ -42,7 +42,7 @@ Il proprietario non vuole fare rebase. Ogni PR parte da `origin/main` e inserisc
 ### Commit e PR
 
 - Trailer dei commit: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`; le descrizioni delle PR finiscono con `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-- Le descrizioni dicono con onestà cosa è stato provato e cosa no. Frase fissa: nessun test automatico nuovo, la suite non gira in locale (manca pytest), lo stile passa. Lo stile si controlla con `ruff check custom_components`.
+- Le descrizioni dicono con onestà cosa è stato provato e cosa no, e hanno una sezione **Tests** con il file dei test e quanti sono. Lo stile si controlla con `ruff check .`.
 - Prima di una pubblicazione (PR, commenti, push di rami nuovi) si mostra la bozza al proprietario e si aspetta il sì.
 
 ## Il codice
@@ -85,6 +85,18 @@ La scheda "Auto" della dashboard "Casa 2026" è generata da uno script locale (`
 - Mai nei log né in pubblico: numero di telaio, identificativi dei moduli (ivi/ivc/IMEI/SIM), posizioni, indirizzi, testi delle notifiche, email, password. L'endpoint del fuso orario restituisce la posizione dell'auto. In un caso una sonda l'ha scritta nel log; la riga resta nel log di Home Assistant e il log non va condiviso.
 - L'APK dell'app si analizza solo in modo statico, non si esegue e non si scarica da siti di terze parti: il file lo fornisce il proprietario. Nella documentazione pubblica vanno solo numeri, nomi e percorsi, mai codice dell'app.
 - Gli effetti esterni (PR, commenti, push) richiedono l'ok del proprietario per ciascuno.
+
+## Test automatici
+
+Ogni PR 180–185 ha il suo file in `tests/` (`test_renumbered_services.py`, `test_tyre_pressure.py`, `test_vehicle_status.py`, `test_restrictions.py`, `test_last_notification.py`, `test_warning_lamps.py`). Usano dati inventati e le risposte che abbiamo visto, mai dati personali, e non usano la rete.
+
+Come farli girare in locale:
+1. Servono **Python 3.14** e le dipendenze di `requirements.test.txt` (`pytest-homeassistant-custom-component`, che richiede Python 3.14; con la 3.13 non si installa). Con `uv`: `uv venv --python 3.14 .venv`, poi `uv pip install -r requirements.test.txt`.
+2. `python -m pytest -q tests/`. Dura circa un secondo.
+3. In alcuni ambienti (sandbox) **si blocca** il test `tests/test_kamereon.py::test_car_command_is_sent_on_a_new_connection`, perché apre una porta di rete locale. Si salta con `--deselect tests/test_kamereon.py::test_car_command_is_sent_on_a_new_connection`; sui controlli di GitHub gira normalmente.
+4. Su `joinwind-custom` il test `test_area_attributes_do_not_expose_positions` è saltato apposta: questo ramo tiene posizione e indirizzo delle zone come attributi, le PR no.
+
+Ogni nuova funzione va con i suoi test, in un file nuovo (così non nascono conflitti con le altre PR).
 
 ## Cose pendenti e idee
 
