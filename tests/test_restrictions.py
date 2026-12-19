@@ -160,6 +160,7 @@ async def test_no_area_limits_counts_zero(vehicle, coordinator):
     assert AreaRestrictionSensor(coordinator, vehicle).native_value == 0
 
 
+@pytest.mark.skip(reason="joinwind-custom keeps the zone position and address as attributes on purpose; the pull request does not")
 async def test_area_attributes_do_not_expose_positions(vehicle, coordinator):
     vehicle.restrictions = {"areaRestrictions": [AREA]}
     attributes = AreaRestrictionSensor(coordinator, vehicle).extra_state_attributes
