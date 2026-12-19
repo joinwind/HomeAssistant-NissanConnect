@@ -567,6 +567,10 @@ class Vehicle:
         self.tyre_pressures = None
         self.tyre_warning = None
         self.health_status_last_updated = None
+        self.windows = None
+        self.door_locks = None
+        self.engine_oil_range = None
+        self.restrictions = None
         self.door_status = {
             Door.FRONT_LEFT: None,
             Door.FRONT_RIGHT: None,
@@ -576,22 +580,19 @@ class Vehicle:
         }
         self.lock_status = None
         self.lock_status_last_updated = None
-        self.windows = None
-        self.door_locks = None
-        self.engine_oil_range = None
         self.eco_score = None
         self.engine_hood = None
         self.warning_lamps = None
         self.fuel_autonomy = None
         self.fuel_consumption = None
         self.fuel_economy = None
-        self.restrictions = None
         self.fuel_level = None
         self.fuel_low_warning = None
         self.notifications = None
         self.fuel_quantity = None
         self.mileage = None
         self.total_mileage = None
+        self.due_mileage = None
 
     def _request(self, method, url, headers=None, params=None, data=None, max_retries=3):
         for attempt in range(max_retries):
@@ -662,24 +663,6 @@ class Vehicle:
             default=None,
         )
 
-    def fetch_restrictions(self):
-        """Fetch the speed, curfew and area limits set in the app.
-
-        Served by the same host as the vehicle list. Each list is empty
-        when nothing is set.
-        """
-        resp = self._get(
-            '{}v1/cars/{}/settings/gfc_restrictions'.format(self.session.settings['user_base_url'], self.vin),
-            headers={'Content-Type': 'application/vnd.api+json'}
-        )
-        body = resp.json()
-        if 'errors' in body:
-            raise ValueError(body['errors'])
-        self.restrictions = {
-            key: [item for item in (body.get(key) or []) if isinstance(item, dict)]
-            for key in ('speedRestrictions', 'curfewRestrictions', 'areaRestrictions')
-        }
-
     def fetch_all(self):
         try:
             self.fetch_notifications_summary()
@@ -689,13 +672,6 @@ class Vehicle:
             _LOGGER.warning("fetch_notifications_summary failed for #%s, keeping the other data: %s",
                           self.vin[-3:], redact_vin(error, self.vin))
         self.fetch_battery_status()
-        try:
-            self.fetch_vehicle_status()
-        except NissanAuthError:
-            raise
-        except Exception as error:
-            _LOGGER.warning("fetch_vehicle_status failed for #%s, keeping the other data: %s",
-                          self.vin[-3:], redact_vin(error, self.vin))
         # The battery is the one the integration cannot do without. The rest
         # is optional: a car with its privacy mode on answers 403 for the
         # location, and that must not stop the other data from loading.
@@ -708,7 +684,8 @@ class Vehicle:
                           self.vin[-3:], redact_vin(error, self.vin))
         for fetch in (self.fetch_cockpit, self.fetch_location,
                       self.fetch_hvac_status, self.fetch_lock_status,
-                      self.fetch_health_status):
+                      self.fetch_health_status, self.fetch_vehicle_status,
+                      self.fetch_restrictions):
             try:
                 fetch()
             except NissanAuthError:
@@ -717,13 +694,6 @@ class Vehicle:
                 _LOGGER.warning("%s failed for #%s, keeping the other data: %s",
                               fetch.__name__, self.vin[-3:],
                               redact_vin(error, self.vin))
-        try:
-            self.fetch_restrictions()
-        except NissanAuthError:
-            raise
-        except Exception as error:
-            _LOGGER.warning("fetch_restrictions failed for #%s, keeping the other data: %s",
-                          self.vin[-3:], redact_vin(error, self.vin))
 
     def refresh_fetch(self, check_interval=10, max_attempts=5):
         """Wake the vehicle and update data repeatedly until new data is fetched or timeout is reached."""
@@ -817,34 +787,6 @@ class Vehicle:
             raise ValueError(body['errors'])
         return body
 
-    def fetch_vehicle_status(self):
-        """Fetch windows and the lock state of each door from the vehicle status.
-
-        Served by the same host as the vehicle list. Values the car does not
-        support (for example the sunroof of a car without one) are "invalid"
-        and are left out.
-        """
-        resp = self._get(
-            '{}v1/cars/{}/vehicle-status'.format(self.session.settings['user_base_url'], self.vin),
-            headers={'Content-Type': 'application/vnd.api+json'}
-        )
-        body = resp.json()
-        if 'errors' in body:
-            raise ValueError(body['errors'])
-        data = (body.get('lockStatus') or {}).get('attributes') or {}
-        windows = {
-            key: data.get('windowStatus' + name)
-            for key, name in (('fl', 'FrontLeft'), ('fr', 'FrontRight'), ('rl', 'RearLeft'), ('rr', 'RearRight'))
-        }
-        self.windows = {k: v for k, v in windows.items() if v in ('open', 'closed')} or None
-        locks = {
-            key: data.get(name)
-            for key, name in (('driver', 'doorLockStatusDriver'), ('passenger', 'doorLockStatusPassenger'),
-                              ('rear_left', 'doorLockStatusRearLeft'), ('rear_right', 'doorLockStatusRearRight'),
-                              ('trunk', 'trunkLockStatus'))
-        }
-        self.door_locks = {k: v for k, v in locks.items() if v in ('locked', 'unlocked')} or None
-
     def fetch_lock_status(self):
         if Feature.LOCK_STATUS_CHECK not in self.features:
             return
@@ -892,6 +834,48 @@ class Vehicle:
         last_update = body.get('lastUpdateTime')
         if last_update:
             self.health_status_last_updated = datetime.datetime.fromisoformat(last_update.replace('Z', '+00:00'))
+
+    def fetch_vehicle_status(self):
+        """Fetch windows and the lock state of each door from the vehicle status.
+
+        Served by the same host as the health report. Values the car does not
+        support (for example the sunroof of a car without one) are "invalid"
+        and are left out.
+        """
+        resp = self._get(
+            '{}v1/cars/{}/vehicle-status'.format(self.session.settings['user_base_url'], self.vin),
+            headers={'Content-Type': 'application/vnd.api+json'}
+        )
+        body = resp.json()
+        if 'errors' in body:
+            raise ValueError(body['errors'])
+        data = (body.get('lockStatus') or {}).get('attributes') or {}
+        windows = {
+            key: data.get('windowStatus' + name)
+            for key, name in (('fl', 'FrontLeft'), ('fr', 'FrontRight'), ('rl', 'RearLeft'), ('rr', 'RearRight'))
+        }
+        self.windows = {k: v for k, v in windows.items() if v in ('open', 'closed')} or None
+        locks = {
+            key: data.get(name)
+            for key, name in (('driver', 'doorLockStatusDriver'), ('passenger', 'doorLockStatusPassenger'),
+                              ('rear_left', 'doorLockStatusRearLeft'), ('rear_right', 'doorLockStatusRearRight'),
+                              ('trunk', 'trunkLockStatus'))
+        }
+        self.door_locks = {k: v for k, v in locks.items() if v in ('locked', 'unlocked')} or None
+
+    def fetch_restrictions(self):
+        """Fetch the speed, curfew and area limits set in the app."""
+        resp = self._get(
+            '{}v1/cars/{}/settings/gfc_restrictions'.format(self.session.settings['user_base_url'], self.vin),
+            headers={'Content-Type': 'application/vnd.api+json'}
+        )
+        body = resp.json()
+        if 'errors' in body:
+            raise ValueError(body['errors'])
+        self.restrictions = {
+            key: [item for item in (body.get(key) or []) if isinstance(item, dict)]
+            for key in ('speedRestrictions', 'curfewRestrictions', 'areaRestrictions')
+        }
 
     def refresh_hvac_status(self):
         resp = self._post(
@@ -1500,6 +1484,7 @@ class Vehicle:
         self.fuel_quantity = cockpit_data.get('fuelQuantity')  # litres
         self.mileage = cockpit_data.get('mileage')
         self.total_mileage = cockpit_data.get('totalMileage')
+        self.due_mileage = cockpit_data.get('dueMileage')
         self.engine_oil_range = cockpit_data.get('engineOilDrainingRange')  # km
 
 

@@ -71,6 +71,11 @@
         "doors_locked": {
           "name": "Doors Locked"
         },
+        "plugged": {
+          "name": "Plugged In"
+        },
+            "climate_active": {"name": "Climate control"},
+        "tyre_warning": {"name": "Tyre pressure warning"},
         "window_fl": {"name": "Front left window"},
         "window_fr": {"name": "Front right window"},
         "window_rl": {"name": "Rear left window"},
@@ -79,11 +84,7 @@
         "door_lock_passenger": {"name": "Passenger door lock"},
         "door_lock_rear_left": {"name": "Rear left door lock"},
         "door_lock_rear_right": {"name": "Rear right door lock"},
-        "door_lock_trunk": {"name": "Trunk lock"},
-        "plugged": {
-          "name": "Plugged In"
-        },
-        "tyre_warning": {"name": "Tyre pressure warning"}
+        "door_lock_trunk": {"name": "Trunk lock"}
       },
       "button": {
         "flash_lights": {
@@ -110,9 +111,6 @@
         }
       },
       "sensor": {
-        "speed_limit": {"name": "Speed limit"},
-        "curfew": {"name": "Curfew"},
-        "area_restrictions": {"name": "Area limits"},
         "battery_level": {
           "name": "Battery Level"
         },
@@ -131,7 +129,6 @@
         "odometer": {
           "name": "Odometer"
         },
-        "engine_oil_range": {"name": "Engine oil range"},
         "fuel_range": {
           "name": "Fuel Range"
         },
@@ -172,10 +169,26 @@
         "monthly_trips": {
           "name": "Monthly Trips"
         },
+      "daily_duration": {"name": "Daily driving time"},
+      "daily_fuel": {"name": "Daily fuel used"},
+      "daily_consumption": {"name": "Daily average consumption"},
+      "daily_speed": {"name": "Daily average speed"},
+      "monthly_duration": {"name": "Monthly driving time"},
+      "monthly_fuel": {"name": "Monthly fuel used"},
+      "monthly_consumption": {"name": "Monthly average consumption"},
+      "monthly_speed": {"name": "Monthly average speed"},
+      "service_mileage": {"name": "Service due mileage"},
+      "location_updated": {"name": "Location updated"},
+      "lock_updated": {"name": "Doors updated"},
+      "hvac_updated": {"name": "Temperature updated"},
         "tyre_pressure_fl": {"name": "Front left tyre pressure"},
         "tyre_pressure_fr": {"name": "Front right tyre pressure"},
         "tyre_pressure_rl": {"name": "Rear left tyre pressure"},
-        "tyre_pressure_rr": {"name": "Rear right tyre pressure"}
+        "tyre_pressure_rr": {"name": "Rear right tyre pressure"},
+        "engine_oil_range": {"name": "Engine oil range"},
+        "speed_limit": {"name": "Speed limit"},
+        "curfew": {"name": "Curfew"},
+        "area_restrictions": {"name": "Area limits"}
       }
     },
     "selector": {

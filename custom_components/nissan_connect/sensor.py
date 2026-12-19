@@ -7,14 +7,12 @@ from homeassistant.components.sensor import (
     SensorEntity,
 )
 from homeassistant.core import callback
-from homeassistant.const import PERCENTAGE, UnitOfLength, UnitOfPressure, UnitOfTemperature, UnitOfTime, UnitOfVolume
+from homeassistant.util import dt as dt_util
+from homeassistant.const import PERCENTAGE, UnitOfLength, UnitOfPressure, UnitOfSpeed, UnitOfTemperature, UnitOfTime, UnitOfVolume
 from homeassistant.components.sensor import SensorStateClass
 from .base import KamereonEntity
-from homeassistant.util import dt as dt_util
 from .kamereon import ChargingSpeed, Feature
 from .const import DOMAIN, DATA_VEHICLES, DATA_COORDINATOR_FETCH, DATA_COORDINATOR_STATISTICS
-from homeassistant.const import UnitOfSpeed
-from homeassistant.util import dt as dt_util
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -48,34 +46,53 @@ async def async_setup_entry(hass, config, async_add_entities):
             entities.append(RangeSensor(coordinator, data[vehicle], False, imperial_distance))
         if data[vehicle].fuel_autonomy is not None:
             entities.append(FuelRangeSensor(coordinator, data[vehicle], imperial_distance))
-        if data[vehicle].engine_oil_range is not None:
-            entities.append(EngineOilRangeSensor(coordinator, data[vehicle], imperial_distance))
         if data[vehicle].fuel_quantity is not None and Feature.BATTERY_STATUS not in data[vehicle].features:
             entities.append(FuelQuantitySensor(coordinator, data[vehicle]))
         if data[vehicle].fuel_level is not None:
             entities.append(FuelLevelSensor(coordinator, data[vehicle]))
+        if data[vehicle].engine_oil_range is not None:
+            entities.append(EngineOilRangeSensor(coordinator, data[vehicle], imperial_distance))
+        if data[vehicle].restrictions is not None:
+            entities += [SpeedLimitSensor(coordinator, data[vehicle]),
+                         CurfewSensor(coordinator, data[vehicle]),
+                         AreaRestrictionSensor(coordinator, data[vehicle])]
         if data[vehicle].tyre_pressures is not None:
             entities += [TyrePressureSensor(coordinator, data[vehicle], wheel) for wheel in ('fl', 'fr', 'rl', 'rr')]
         if data[vehicle].internal_temperature is not None:
             entities.append(InternalTemperatureSensor(coordinator, data[vehicle]))
         if data[vehicle].external_temperature is not None:
             entities.append(ExternalTemperatureSensor(coordinator, data[vehicle]))
-        if data[vehicle].restrictions is not None:
-            entities += [SpeedLimitSensor(coordinator, data[vehicle]),
-                         CurfewSensor(coordinator, data[vehicle]),
-                         AreaRestrictionSensor(coordinator, data[vehicle])]
         if Feature.DRIVING_JOURNEY_HISTORY in data[vehicle].features:
             entities += [
                 StatisticSensor(coordinator_stats, data[vehicle], 'daily', lambda x: x.total_distance, 'daily_distance', 'mdi:map-marker-distance', SensorDeviceClass.DISTANCE, UnitOfLength.KILOMETERS, 0, imperial_distance),
-                StatisticSensor(coordinator_stats, data[vehicle], 'daily', lambda x: x.trip_count, 'daily_trips', 'mdi:hiking', None, None, 0),
+                TripCountSensor(coordinator_stats, data[vehicle], 'daily', lambda x: x.trip_count, 'daily_trips', 'mdi:hiking', None, None, 0),
                 StatisticSensor(coordinator_stats, data[vehicle], 'monthly', lambda x: x.total_distance, 'monthly_distance', 'mdi:map-marker-distance', SensorDeviceClass.DISTANCE, UnitOfLength.KILOMETERS, 0, imperial_distance),
-                StatisticSensor(coordinator_stats, data[vehicle], 'monthly', lambda x: x.trip_count, 'monthly_trips', 'mdi:hiking',  None, None, 0),
+                TripCountSensor(coordinator_stats, data[vehicle], 'monthly', lambda x: x.trip_count, 'monthly_trips', 'mdi:hiking',  None, None, 0),
             ]
             if Feature.BATTERY_STATUS in data[vehicle].features:
                 entities += [
                     StatisticSensor(coordinator_stats, data[vehicle], 'daily', lambda x: x.total_distance / x.consumed_electricity, 'daily_efficiency', 'mdi:ev-station', SensorDeviceClass.DISTANCE, UnitOfLength.KILOMETERS, 2, imperial_distance, state_class=SensorStateClass.MEASUREMENT),
                     StatisticSensor(coordinator_stats, data[vehicle], 'monthly', lambda x: x.total_distance / x.consumed_electricity, 'monthly_efficiency', 'mdi:ev-station', SensorDeviceClass.DISTANCE, UnitOfLength.KILOMETERS, 2, imperial_distance, state_class=SensorStateClass.MEASUREMENT),
                 ]
+
+        # Extra trip figures and service mileage
+        if (Feature.DRIVING_JOURNEY_HISTORY in data[vehicle].features
+                and Feature.BATTERY_STATUS not in data[vehicle].features):
+            for period in ('daily', 'monthly'):
+                entities += [
+                    StatisticSensor(coordinator_stats, data[vehicle], period, lambda x: x.total_duration, period + '_duration', 'mdi:timer-outline', SensorDeviceClass.DURATION, UnitOfTime.MINUTES, 0),
+                    StatisticSensor(coordinator_stats, data[vehicle], period, lambda x: x.consumed_fuel, period + '_fuel', 'mdi:gas-station', SensorDeviceClass.VOLUME, UnitOfVolume.LITERS, 2),
+                    StatisticSensor(coordinator_stats, data[vehicle], period, fuel_per_100km, period + '_consumption', 'mdi:gas-station-outline', None, 'L/100 km', 1, state_class=SensorStateClass.MEASUREMENT),
+                    StatisticSensor(coordinator_stats, data[vehicle], period, average_speed, period + '_speed', 'mdi:speedometer', SensorDeviceClass.SPEED, 'km/h', 0, state_class=SensorStateClass.MEASUREMENT),
+                ]
+        for needed, attribute, key in (
+                (Feature.MY_CAR_FINDER in data[vehicle].features, 'location_last_updated', 'location_updated'),
+                (Feature.LOCK_STATUS_CHECK in data[vehicle].features, 'lock_status_last_updated', 'lock_updated'),
+                (data[vehicle].internal_temperature is not None, 'hvac_status_last_updated', 'hvac_updated')):
+            if needed:
+                entities.append(TimestampSensor(coordinator, data[vehicle], attribute, key, 'mdi:clock-check-outline'))
+        if data[vehicle].due_mileage is not None:
+            entities.append(ServiceMileageSensor(coordinator, data[vehicle]))
 
         entities.append(OdometerSensor(coordinator, data[vehicle], imperial_distance))
 
@@ -223,25 +240,6 @@ class FuelRangeSensor(KamereonEntity, SensorEntity):
         return "mdi:gas-station"
 
 
-class EngineOilRangeSensor(KamereonEntity, SensorEntity):
-    """Distance the vehicle reports before the engine oil is due."""
-    _attr_translation_key = "engine_oil_range"
-    _attr_device_class = SensorDeviceClass.DISTANCE
-    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 0
-    _attr_icon = "mdi:oil"
-
-    def __init__(self, coordinator, vehicle, imperial_distance):
-        if imperial_distance:
-            self._attr_suggested_unit_of_measurement = UnitOfLength.MILES
-        KamereonEntity.__init__(self, coordinator, vehicle)
-
-    @property
-    def native_value(self):
-        return self.vehicle.engine_oil_range
-
-
 class FuelQuantitySensor(KamereonEntity, SensorEntity):
     """Fuel currently in the tank."""
     _attr_translation_key = "fuel_quantity"
@@ -281,6 +279,105 @@ class FuelLevelSensor(KamereonEntity, SensorEntity):
     def icon(self):
         """Icon of the sensor."""
         return "mdi:gauge"
+
+
+class EngineOilRangeSensor(KamereonEntity, SensorEntity):
+    """Distance the vehicle reports before the engine oil is due."""
+    _attr_translation_key = "engine_oil_range"
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:oil"
+
+    def __init__(self, coordinator, vehicle, imperial_distance):
+        if imperial_distance:
+            self._attr_suggested_unit_of_measurement = UnitOfLength.MILES
+        KamereonEntity.__init__(self, coordinator, vehicle)
+
+    @property
+    def native_value(self):
+        return self.vehicle.engine_oil_range
+
+
+def _enabled(vehicle, key):
+    return [item for item in (vehicle.restrictions or {}).get(key, []) if item.get('enable')]
+
+
+class SpeedLimitSensor(KamereonEntity, SensorEntity):
+    """Lowest speed limit that is switched on in the app."""
+    _attr_translation_key = "speed_limit"
+    _attr_device_class = SensorDeviceClass.SPEED
+    _attr_native_unit_of_measurement = UnitOfSpeed.KILOMETERS_PER_HOUR
+    _attr_icon = "mdi:speedometer"
+
+    @property
+    def native_value(self):
+        limits = [item.get('parameters', {}).get('speedLimit') for item in _enabled(self.vehicle, 'speedRestrictions')]
+        limits = [v for v in limits if isinstance(v, (int, float))]
+        return min(limits) if limits else None
+
+    @property
+    def extra_state_attributes(self):
+        return {'limits': [
+            {'id': item.get('id'), 'enabled': item.get('enable'), 'speed_limit': item.get('parameters', {}).get('speedLimit'),
+             'repeat': item.get('cyclic'), 'valid_from': item.get('startDate'), 'valid_to': item.get('endDate')}
+            for item in (self.vehicle.restrictions or {}).get('speedRestrictions', [])]}
+
+
+class CurfewSensor(KamereonEntity, SensorEntity):
+    """Time window of the first curfew that is switched on, in local time."""
+    _attr_translation_key = "curfew"
+    _attr_icon = "mdi:clock-alert-outline"
+
+    @staticmethod
+    def _local(value):
+        # The API gives UTC times such as "19:38Z"
+        try:
+            hour, minute = value.rstrip('Z').split(':')[:2]
+            moment = datetime.now(timezone.utc).replace(hour=int(hour), minute=int(minute), second=0, microsecond=0)
+            return dt_util.as_local(moment).strftime('%H:%M')
+        except (AttributeError, ValueError):
+            return None
+
+    @property
+    def native_value(self):
+        for item in _enabled(self.vehicle, 'curfewRestrictions'):
+            parameters = item.get('parameters', {})
+            begin, end = self._local(parameters.get('beginTime')), self._local(parameters.get('endTime'))
+            if begin and end:
+                return f"{begin}-{end}"
+        return None
+
+    @property
+    def extra_state_attributes(self):
+        return {'curfews': [
+            {'id': item.get('id'), 'enabled': item.get('enable'), 'begin': self._local(item.get('parameters', {}).get('beginTime')),
+             'end': self._local(item.get('parameters', {}).get('endTime')), 'repeat': item.get('cyclic')}
+            for item in (self.vehicle.restrictions or {}).get('curfewRestrictions', [])]}
+
+
+class AreaRestrictionSensor(KamereonEntity, SensorEntity):
+    """Number of area limits that are switched on; the zones are attributes."""
+    _attr_translation_key = "area_restrictions"
+    _attr_icon = "mdi:map-marker-radius"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self):
+        return len(_enabled(self.vehicle, 'areaRestrictions'))
+
+    @property
+    def extra_state_attributes(self):
+        zones = []
+        for item in (self.vehicle.restrictions or {}).get('areaRestrictions', []):
+            parameters = item.get('parameters', {})
+            zones.append({
+                'id': item.get('id'), 'enabled': item.get('enable'), 'radius_m': parameters.get('radius'),
+                'inside': parameters.get('inclusive'), 'latitude': parameters.get('firstLatitude'),
+                'longitude': parameters.get('firstLongitude'), 'address': parameters.get('firstAddress'),
+                'repeat': item.get('cyclic'), 'valid_from': item.get('startDate'), 'valid_to': item.get('endDate')})
+        return {'zones': zones}
 
 
 class TyrePressureSensor(KamereonEntity, SensorEntity):
@@ -474,81 +571,41 @@ class TimestampSensor(KamereonEntity, SensorEntity):
         return val.isoformat()
 
 
-
-def _enabled(vehicle, key):
-    return [item for item in (vehicle.restrictions or {}).get(key, []) if item.get('enable')]
-
-
-class SpeedLimitSensor(KamereonEntity, SensorEntity):
-    """Lowest speed limit that is switched on in the app."""
-    _attr_translation_key = "speed_limit"
-    _attr_device_class = SensorDeviceClass.SPEED
-    _attr_native_unit_of_measurement = UnitOfSpeed.KILOMETERS_PER_HOUR
-    _attr_icon = "mdi:speedometer"
-
-    @property
-    def native_value(self):
-        limits = [item.get('parameters', {}).get('speedLimit') for item in _enabled(self.vehicle, 'speedRestrictions')]
-        limits = [v for v in limits if isinstance(v, (int, float))]
-        return min(limits) if limits else None
-
-    @property
-    def extra_state_attributes(self):
-        return {'limits': [
-            {'id': item.get('id'), 'enabled': item.get('enable'), 'speed_limit': item.get('parameters', {}).get('speedLimit'),
-             'repeat': item.get('cyclic'), 'valid_from': item.get('startDate'), 'valid_to': item.get('endDate')}
-            for item in (self.vehicle.restrictions or {}).get('speedRestrictions', [])]}
-
-
-class CurfewSensor(KamereonEntity, SensorEntity):
-    """Time window of the first curfew that is switched on, in local time."""
-    _attr_translation_key = "curfew"
-    _attr_icon = "mdi:clock-alert-outline"
-
-    @staticmethod
-    def _local(value):
-        # The API gives UTC times such as "19:38Z"
-        try:
-            hour, minute = value.rstrip('Z').split(':')[:2]
-            moment = datetime.now(timezone.utc).replace(hour=int(hour), minute=int(minute), second=0, microsecond=0)
-            return dt_util.as_local(moment).strftime('%H:%M')
-        except (AttributeError, ValueError):
-            return None
-
-    @property
-    def native_value(self):
-        for item in _enabled(self.vehicle, 'curfewRestrictions'):
-            parameters = item.get('parameters', {})
-            begin, end = self._local(parameters.get('beginTime')), self._local(parameters.get('endTime'))
-            if begin and end:
-                return f"{begin}-{end}"
+# Extra trip statistics
+def fuel_per_100km(summary):
+    # No fuel figure means "not provided", not a car that burns nothing
+    if not summary.consumed_fuel or not summary.total_distance:
         return None
-
-    @property
-    def extra_state_attributes(self):
-        return {'curfews': [
-            {'id': item.get('id'), 'enabled': item.get('enable'), 'begin': self._local(item.get('parameters', {}).get('beginTime')),
-             'end': self._local(item.get('parameters', {}).get('endTime')), 'repeat': item.get('cyclic')}
-            for item in (self.vehicle.restrictions or {}).get('curfewRestrictions', [])]}
+    return summary.consumed_fuel / summary.total_distance * 100
 
 
-class AreaRestrictionSensor(KamereonEntity, SensorEntity):
-    """Number of area limits that are switched on.
+def average_speed(summary):
+    if not summary.total_duration:
+        return None
+    return summary.total_distance / (summary.total_duration / 60)
 
-    The position and the address of each zone are not exposed.
-    """
-    _attr_translation_key = "area_restrictions"
-    _attr_icon = "mdi:map-marker-radius"
+
+class TripCountSensor(StatisticSensor):
+    """Trip count, with when the first trip began and the last one ended."""
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        summary = (self.coordinator.data or {}).get(self.vehicle.vin, {}).get(self._key)
+        self._attributes = {
+            'first_trip_start': summary[0].first_trip_start.isoformat(),
+            'last_trip_end': summary[0].last_trip_end.isoformat(),
+        } if summary else {}
+        super()._handle_coordinator_update()
+
+
+class ServiceMileageSensor(KamereonEntity, SensorEntity):
+    _attr_translation_key = "service_mileage"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:wrench-clock"
 
     @property
     def native_value(self):
-        return len(_enabled(self.vehicle, 'areaRestrictions'))
-
-    @property
-    def extra_state_attributes(self):
-        return {'zones': [
-            {'id': item.get('id'), 'enabled': item.get('enable'), 'radius_m': item.get('parameters', {}).get('radius'),
-             'inside': item.get('parameters', {}).get('inclusive'), 'repeat': item.get('cyclic'),
-             'valid_from': item.get('startDate'), 'valid_to': item.get('endDate')}
-            for item in (self.vehicle.restrictions or {}).get('areaRestrictions', [])]}
+        return self.vehicle.due_mileage

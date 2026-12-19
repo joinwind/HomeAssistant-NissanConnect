@@ -71,19 +71,20 @@
             "doors_locked": {
                 "name": "Porte chiuse a chiave"
             },
-            "window_fl": {"name": "Finestrino anteriore sinistro"},
-            "window_fr": {"name": "Finestrino anteriore destro"},
-            "window_rl": {"name": "Finestrino posteriore sinistro"},
-            "window_rr": {"name": "Finestrino posteriore destro"},
-            "door_lock_driver": {"name": "Serratura porta guidatore"},
-            "door_lock_passenger": {"name": "Serratura porta passeggero"},
-            "door_lock_rear_left": {"name": "Serratura porta posteriore sinistra"},
-            "door_lock_rear_right": {"name": "Serratura porta posteriore destra"},
-            "door_lock_trunk": {"name": "Serratura bagagliaio"},
             "plugged": {
                 "name": "Collegata"
             },
-        "tyre_warning": {"name": "Avviso pressione gomme"}
+            "climate_active": {"name": "Climatizzatore"},
+        "tyre_warning": {"name": "Avviso pressione gomme"},
+        "window_fl": {"name": "Finestrino anteriore sinistro"},
+        "window_fr": {"name": "Finestrino anteriore destro"},
+        "window_rl": {"name": "Finestrino posteriore sinistro"},
+        "window_rr": {"name": "Finestrino posteriore destro"},
+        "door_lock_driver": {"name": "Serratura porta guidatore"},
+        "door_lock_passenger": {"name": "Serratura porta passeggero"},
+        "door_lock_rear_left": {"name": "Serratura porta posteriore sinistra"},
+        "door_lock_rear_right": {"name": "Serratura porta posteriore destra"},
+        "door_lock_trunk": {"name": "Serratura bagagliaio"}
         },
         "button": {
             "flash_lights": {
@@ -110,9 +111,6 @@
             }
         },
         "sensor": {
-            "speed_limit": {"name": "Limite di velocità"},
-            "curfew": {"name": "Coprifuoco"},
-            "area_restrictions": {"name": "Limiti di area"},
             "battery_level": {
                 "name": "Livello della batteria"
             },
@@ -131,7 +129,6 @@
             "odometer": {
                 "name": "Conta chilometri"
             },
-            "engine_oil_range": {"name": "Autonomia olio motore"},
             "fuel_range": {
                 "name": "Autonomia (carburante)"
             },
@@ -172,10 +169,26 @@
             "monthly_trips": {
                 "name": "Viaggi mensili"
             },
+      "daily_duration": {"name": "Durata guida giornaliera"},
+      "daily_fuel": {"name": "Carburante giornaliero"},
+      "daily_consumption": {"name": "Consumo medio giornaliero"},
+      "daily_speed": {"name": "Velocità media giornaliera"},
+      "monthly_duration": {"name": "Durata guida mensile"},
+      "monthly_fuel": {"name": "Carburante mensile"},
+      "monthly_consumption": {"name": "Consumo medio mensile"},
+      "monthly_speed": {"name": "Velocità media mensile"},
+      "service_mileage": {"name": "Chilometraggio tagliando"},
+      "location_updated": {"name": "Posizione aggiornata"},
+      "lock_updated": {"name": "Porte aggiornate"},
+      "hvac_updated": {"name": "Temperatura aggiornata"},
         "tyre_pressure_fl": {"name": "Pressione gomma anteriore sinistra"},
         "tyre_pressure_fr": {"name": "Pressione gomma anteriore destra"},
         "tyre_pressure_rl": {"name": "Pressione gomma posteriore sinistra"},
-        "tyre_pressure_rr": {"name": "Pressione gomma posteriore destra"}
+        "tyre_pressure_rr": {"name": "Pressione gomma posteriore destra"},
+        "engine_oil_range": {"name": "Autonomia olio motore"},
+        "speed_limit": {"name": "Limite di velocità"},
+        "curfew": {"name": "Coprifuoco"},
+        "area_restrictions": {"name": "Limiti di area"}
         }
     },
     "selector": {
