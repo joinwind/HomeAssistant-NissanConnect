@@ -108,6 +108,9 @@
         }
       },
       "sensor": {
+        "speed_limit": {"name": "Speed limit"},
+        "curfew": {"name": "Curfew"},
+        "area_restrictions": {"name": "Area limits"},
         "battery_level": {
           "name": "Battery Level"
         },
