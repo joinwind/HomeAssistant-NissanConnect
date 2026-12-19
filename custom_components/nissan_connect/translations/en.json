@@ -133,6 +133,7 @@
         "fuel_range": {
           "name": "Fuel Range"
         },
+        "last_notification": {"name": "Last notification"},
         "fuel_quantity": {
           "name": "Fuel Quantity"
         },
