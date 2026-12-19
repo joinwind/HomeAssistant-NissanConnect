@@ -1,5 +1,7 @@
 # Passaggio di consegne: fork NissanConnect con patch per Qashqai e-POWER
 
+🇬🇧 English version: [HANDOFF.en.md](HANDOFF.en.md)
+
 Questo file serve a chi (persona o altro assistente) riprende il lavoro senza la cronologia delle conversazioni. È pubblico: non contiene indirizzi, credenziali, numeri di telaio né posizioni. Quei dettagli stanno nelle note locali del proprietario.
 
 Ultimo aggiornamento: 2026-12-19.
