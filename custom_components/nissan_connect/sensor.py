@@ -8,6 +8,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.const import PERCENTAGE, UnitOfLength, UnitOfPressure, UnitOfSpeed, UnitOfTemperature, UnitOfTime, UnitOfVolume
 from homeassistant.components.sensor import SensorStateClass
 from .base import KamereonEntity
@@ -87,10 +88,11 @@ async def async_setup_entry(hass, config, async_add_entities):
                 ]
         for needed, attribute, key in (
                 (Feature.MY_CAR_FINDER in data[vehicle].features, 'location_last_updated', 'location_updated'),
-                (Feature.LOCK_STATUS_CHECK in data[vehicle].features, 'lock_status_last_updated', 'lock_updated'),
-                (data[vehicle].internal_temperature is not None, 'hvac_status_last_updated', 'hvac_updated')):
+                (Feature.LOCK_STATUS_CHECK in data[vehicle].features, 'lock_status_last_updated', 'lock_updated')):
             if needed:
                 entities.append(TimestampSensor(coordinator, data[vehicle], attribute, key, 'mdi:clock-check-outline'))
+        if data[vehicle].internal_temperature is not None:
+            entities.append(TemperatureUpdatedSensor(coordinator, data[vehicle]))
         if data[vehicle].due_mileage is not None:
             entities.append(ServiceMileageSensor(coordinator, data[vehicle]))
 
@@ -569,6 +571,62 @@ class TimestampSensor(KamereonEntity, SensorEntity):
         if val is None:
             return None
         return val.isoformat()
+
+
+class TemperatureUpdatedSensor(TimestampSensor, RestoreEntity):
+    """When the interior temperature last changed.
+
+    Some cars send a new temperature on every trip but leave the timestamp of
+    hvac-status at the last refresh asked by hand, so it cannot be used alone.
+    """
+
+    def __init__(self, coordinator, vehicle):
+        super().__init__(coordinator, vehicle, 'hvac_status_last_updated',
+                         'hvac_updated', 'mdi:clock-check-outline')
+        self._temperature = None
+        self._changed = None
+
+    @property
+    def extra_restore_state_data(self):
+        return RestoredExtraData({
+            'temperature': self._temperature,
+            'changed': self._changed.isoformat() if self._changed else None,
+        })
+
+    async def async_added_to_hass(self):
+        if (stored := await self.async_get_last_extra_data()) is not None:
+            stored = stored.as_dict()
+            self._temperature = stored.get('temperature')
+            if stored.get('changed'):
+                self._changed = datetime.fromisoformat(stored['changed'])
+        self._track()
+        await super().async_added_to_hass()
+
+    @callback
+    def _handle_coordinator_update(self):
+        self._track()
+        super()._handle_coordinator_update()
+
+    def _track(self):
+        temperature = self.vehicle.internal_temperature
+        if temperature is None or temperature == self._temperature:
+            return
+        self._temperature = temperature
+        # The latest time the car reported anything is closer to the reading
+        # than the time of this fetch, unless it has not moved since.
+        reported = self.vehicle.last_updated
+        if reported is None or (self._changed and reported <= self._changed):
+            reported = datetime.now(timezone.utc)
+        self._changed = reported
+
+    @property
+    def state(self):
+        """Return the state."""
+        times = [
+            t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+            for t in (self._changed, self.vehicle.hvac_status_last_updated) if t
+        ]
+        return max(times).isoformat() if times else None
 
 
 # Extra trip statistics
