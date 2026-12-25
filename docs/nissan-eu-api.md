@@ -159,7 +159,7 @@ What the app asks for remote charging: on a CCS2 car, 895 (or 299 in one app set
 | car | `v1/cars/{vin}/hvac-status` | internal temperature, `hvacStatus`, `remoteEngineStatus`, seat and defrost controls |
 | car (host to be confirmed) | `v1/cars/{vin}/pressure` | tyre pressures |
 | BFF | `v1/cars/{vin}/health-status?canGen=` | `tyrePressure` (flPressure and so on, in millibar, and `*Status`), `malfunctionIndicatorLamps` (18 flags, 0 or 1), `maintenance` (empty on this car), `lastUpdateTime` |
-| BFF | `v2/cars/{vin}/health-status?canGen=` | same, wrapped in `attributes` |
+| BFF | `v2/cars/{vin}/health-status?canGen=` | same data, wrapped in `attributes`. In the app's models the lamps, `maintenance` and `lastUpdateTime` are under `healthStatus`, and `tyrePressure` is next to it. Version 4.4.0 of the app dropped v1 and uses only this one |
 | BFF | `v1/cars/{vin}/vehicle-status` | health plus lock status in one answer |
 | BFF | `v1/cars/{vin}/settings/gfc_restrictions` | `speedRestrictions`, `curfewRestrictions`, `areaRestrictions` (lists, empty when nothing is set). Curfew times are UTC (`19:38Z`). An area has a radius, a position and an address |
 | BFF | `v1/cars/{vin}/vehicle-reminder-settings` | six reminder switches, 0 on this car |

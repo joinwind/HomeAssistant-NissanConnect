@@ -808,28 +808,87 @@ class Vehicle:
         self.lock_status = LockStatus(lock_status) if lock_status else None
         self.lock_status_last_updated = datetime.datetime.fromisoformat(lock_data['lastUpdateTime'].replace('Z','+00:00'))
 
+    def _fetch_health_report(self, section):
+        """Return the vehicle health report, with its sections at the top level.
+
+        Version 4.4.0 of the MyNISSAN app only uses v2 of this endpoint, so it
+        is tried first. v1 is used when v2 fails or does not have the section.
+        """
+        report = None
+        try:
+            # A single attempt: v1 is the second one
+            report = self._flatten_health_report(self._get_health_status('v2', max_retries=1))
+        except NissanAuthError:
+            raise
+        except Exception as error:
+            _LOGGER.debug("health-status v2 failed for #%s, trying v1: %s",
+                          self.vin[-3:], redact_vin(error, self.vin))
+        if report is not None and isinstance(report.get(section), dict):
+            return report
+        try:
+            return self._get_health_status('v1')
+        except NissanAuthError:
+            raise
+        except Exception:
+            # v2 answered: the car just does not report this section
+            if report:
+                return report
+            raise
+
+    def _get_health_status(self, version, max_retries=3):
+        resp = self._request(
+            'GET',
+            '{}{}/cars/{}/health-status'.format(self.session.settings['user_base_url'], version, self.vin),
+            headers={'Content-Type': 'application/vnd.api+json'},
+            params={'canGen': self.can_generation},
+            max_retries=max_retries
+        )
+        body = resp.json()
+        if 'errors' in body:
+            raise ValueError(body['errors'])
+        return body
+
+    @staticmethod
+    def _flatten_health_report(body):
+        """Give a v2 report the layout of v1.
+
+        v2 keeps the lamps and the time under healthStatus, and wraps the
+        values of each section in "attributes".
+        """
+        report = {}
+        for part in (body, body.get('healthStatus')):
+            if not isinstance(part, dict):
+                continue
+            for key in ('tyrePressure', 'malfunctionIndicatorLamps'):
+                value = part.get(key)
+                if isinstance(value, dict):
+                    value = value.get('attributes', value)
+                if value:
+                    report[key] = value
+            if part.get('lastUpdateTime'):
+                report['lastUpdateTime'] = part['lastUpdateTime']
+        return report
+
     def fetch_health_status(self):
         """Fetch the vehicle health report: tyre pressures and warning lamps.
 
         Served by the same host as the vehicle list. Cars without it answer
         with an error, which leaves the values unset.
         """
-        resp = self._get(
-            '{}v1/cars/{}/health-status'.format(self.session.settings['user_base_url'], self.vin),
-            headers={'Content-Type': 'application/vnd.api+json'},
-            params={'canGen': self.can_generation}
-        )
-        body = resp.json()
-        if 'errors' in body:
-            raise ValueError(body['errors'])
+        body = self._fetch_health_report('tyrePressure')
         # Tyre pressures are reported in millibar (2520 for 2.52 bar)
         tyres = body.get('tyrePressure')
         if isinstance(tyres, dict):
-            self.tyre_pressures = {
+            # Negative numbers mean "absent" (-1) or "unknown" (-2)
+            pressures = {
                 wheel: tyres.get(wheel + 'Pressure') for wheel in ('fl', 'fr', 'rl', 'rr')
             }
+            self.tyre_pressures = {
+                wheel: None if value is None or value < 0 else value
+                for wheel, value in pressures.items()
+            }
             self.tyre_warning = any(
-                tyres.get(wheel + 'Status') for wheel in ('fl', 'fr', 'rl', 'rr')
+                (tyres.get(wheel + 'Status') or 0) > 0 for wheel in ('fl', 'fr', 'rl', 'rr')
             )
         last_update = body.get('lastUpdateTime')
         if last_update:
@@ -1458,19 +1517,13 @@ class Vehicle:
         """Fetch the warning lamps of the instrument cluster from the health report.
 
         Served by the same host as the vehicle list. Each lamp is 0 (off) or
-        1 (on).
+        1 (on). Negative numbers mean "absent" (-1) or "unknown" (-2) and are
+        left out.
         """
-        resp = self._get(
-            '{}v1/cars/{}/health-status'.format(self.session.settings['user_base_url'], self.vin),
-            headers={'Content-Type': 'application/vnd.api+json'},
-            params={'canGen': self.can_generation}
-        )
-        body = resp.json()
-        if 'errors' in body:
-            raise ValueError(body['errors'])
+        body = self._fetch_health_report('malfunctionIndicatorLamps')
         lamps = body.get('malfunctionIndicatorLamps')
         if isinstance(lamps, dict):
-            self.warning_lamps = {k: v for k, v in lamps.items() if isinstance(v, (int, float))}
+            self.warning_lamps = {k: v for k, v in lamps.items() if isinstance(v, (int, float)) and v >= 0}
 
     def fetch_cockpit(self):
         cockpit_data = self._fetch_cockpit_attributes()
