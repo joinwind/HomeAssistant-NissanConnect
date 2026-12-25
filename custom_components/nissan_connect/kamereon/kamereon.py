@@ -823,8 +823,12 @@ class Vehicle:
         except Exception as error:
             _LOGGER.debug("health-status v2 failed for #%s, trying v1: %s",
                           self.vin[-3:], redact_vin(error, self.vin))
-        if report is not None and isinstance(report.get(section), dict):
-            return report
+        if report is not None:
+            if isinstance(report.get(section), dict):
+                _LOGGER.debug("health-status v2 has %s for #%s", section, self.vin[-3:])
+                return report
+            _LOGGER.debug("health-status v2 has no %s for #%s, trying v1",
+                          section, self.vin[-3:])
         try:
             return self._get_health_status('v1')
         except NissanAuthError:

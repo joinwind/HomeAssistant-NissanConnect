@@ -1,5 +1,6 @@
 """The health report is read from v2 of the endpoint, with v1 as the fallback."""
 import datetime
+import logging
 
 import pytest
 import requests
@@ -140,3 +141,15 @@ def test_absent_and_unknown_values_are_not_warnings(vehicle, requests_mock):
     assert vehicle.tyre_pressures == {**PRESSURES, "fl": None}
     assert vehicle.tyre_warning is False
     assert vehicle.warning_lamps == {"brakeFluidWarning": 0}
+
+
+def test_the_log_tells_which_version_had_the_data(vehicle, requests_mock, caplog):
+    requests_mock.get(V1_URL, json=V1_REPORT)
+    requests_mock.get(V2_URL, json=_v2_report(lamps={}))
+
+    with caplog.at_level(logging.DEBUG, logger="custom_components.nissan_connect"):
+        vehicle.fetch_health_status()
+        vehicle.fetch_warning_lamps()
+
+    assert "health-status v2 has tyrePressure for #VIN" in caplog.text
+    assert "health-status v2 has no malfunctionIndicatorLamps for #VIN, trying v1" in caplog.text
